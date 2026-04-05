@@ -1,135 +1,65 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Product, Sale, Category, Platform, PaymentType, Goal, Refund } from './types';
-import { getSupabase } from './lib/supabase';
-import { User } from '@supabase/supabase-js';
+import { Product, Sale, Goal, Refund } from './types';
 
 interface AppState {
-  user: User | null;
+  user: { id: string } | null;
   loading: boolean;
   configError: string | null;
   products: Product[];
   sales: Sale[];
   refunds: Refund[];
   goals: Goal[];
-  addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'active' | 'user_id'>) => Promise<void>;
-  updateProduct: (id: string, product: Partial<Product>) => Promise<void>;
-  toggleProductStatus: (id: string) => Promise<void>;
-  addSale: (sale: Omit<Sale, 'id' | 'date' | 'grossValue' | 'netValue' | 'fee' | 'refundedQuantity' | 'refundedValue' | 'user_id'>) => Promise<void>;
-  deleteSale: (id: string) => Promise<void>;
-  refundSale: (saleId: string, quantity: number) => Promise<void>;
-  addGoal: (goal: Omit<Goal, 'id' | 'active' | 'user_id'>) => Promise<void>;
-  toggleGoalStatus: (id: string) => Promise<void>;
-  deleteGoal: (id: string) => Promise<void>;
-  removeGoal: (id: string) => Promise<void>;
+  addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'active' | 'user_id'>) => void;
+  updateProduct: (id: string, product: Partial<Product>) => void;
+  toggleProductStatus: (id: string) => void;
+  addSale: (sale: Omit<Sale, 'id' | 'date' | 'grossValue' | 'netValue' | 'fee' | 'refundedQuantity' | 'refundedValue' | 'user_id'>) => void;
+  deleteSale: (id: string) => void;
+  refundSale: (saleId: string, quantity: number) => void;
+  addGoal: (goal: Omit<Goal, 'id' | 'active' | 'user_id'>) => void;
+  toggleGoalStatus: (id: string) => void;
+  deleteGoal: (id: string) => void;
+  removeGoal: (id: string) => void;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
   signUp: (email: string, password: string) => Promise<{ error: any }>;
-  signOut: () => Promise<void>;
+  signOut: () => void;
 }
 
 const AppContext = createContext<AppState | undefined>(undefined);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [configError, setConfigError] = useState<string | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [refunds, setRefunds] = useState<Refund[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
+  const [user] = useState<{ id: string } | null>({ id: 'local-user' });
+  const [loading, setLoading] = useState(false);
+  const [configError] = useState<string | null>(null);
+  
+  const [products, setProducts] = useState<Product[]>(() => JSON.parse(localStorage.getItem('products') || '[]'));
+  const [sales, setSales] = useState<Sale[]>(() => JSON.parse(localStorage.getItem('sales') || '[]'));
+  const [refunds, setRefunds] = useState<Refund[]>(() => JSON.parse(localStorage.getItem('refunds') || '[]'));
+  const [goals, setGoals] = useState<Goal[]>(() => JSON.parse(localStorage.getItem('goals') || '[]'));
 
-  // Restore session
   useEffect(() => {
-    let supabase;
-    try {
-      supabase = getSupabase();
-    } catch (err: any) {
-      setConfigError(err.message);
-      setLoading(false);
-      return;
-    }
+    localStorage.setItem('products', JSON.stringify(products));
+  }, [products]);
 
-    const restoreSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        setUser(session.user);
-        await fetchData(session.user.id);
-      }
-      setLoading(false);
-    };
+  useEffect(() => {
+    localStorage.setItem('sales', JSON.stringify(sales));
+  }, [sales]);
 
-    restoreSession();
+  useEffect(() => {
+    localStorage.setItem('refunds', JSON.stringify(refunds));
+  }, [refunds]);
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (session) {
-        setUser(session.user);
-        await fetchData(session.user.id);
-      } else {
-        setUser(null);
-        setProducts([]);
-        setSales([]);
-        setRefunds([]);
-        setGoals([]);
-      }
-      setLoading(false);
-    });
+  useEffect(() => {
+    localStorage.setItem('goals', JSON.stringify(goals));
+  }, [goals]);
 
-    return () => subscription.unsubscribe();
-  }, []);
-
-  const fetchData = async (userId: string) => {
-    const supabase = getSupabase();
-    const [
-      { data: productsData },
-      { data: salesData },
-      { data: refundsData },
-      { data: goalsData }
-    ] = await Promise.all([
-      supabase.from('products').select('*').eq('user_id', userId),
-      supabase.from('sales').select('*').eq('user_id', userId),
-      supabase.from('refunds').select('*').eq('user_id', userId),
-      supabase.from('goals').select('*').eq('user_id', userId)
-    ]);
-
-    if (productsData) setProducts(productsData);
-    if (salesData) setSales(salesData);
-    if (refundsData) setRefunds(refundsData);
-    if (goalsData) setGoals(goalsData);
-  };
-
-  const signIn = async (email: string, password: string) => {
-    const supabase = getSupabase();
-    return await supabase.auth.signInWithPassword({ email, password });
-  };
-
-  const signUp = async (email: string, password: string) => {
-    const supabase = getSupabase();
-    return await supabase.auth.signUp({ 
-      email, 
-      password,
-      options: {
-        emailRedirectTo: window.location.origin
-      }
-    });
-  };
-
-  const signOut = async () => {
-    const supabase = getSupabase();
-    await supabase.auth.signOut();
-  };
-
-  const addProduct = async (productData: Omit<Product, 'id' | 'createdAt' | 'active' | 'user_id'>) => {
-    if (!user) return;
-    const supabase = getSupabase();
+  const addProduct = (productData: Omit<Product, 'id' | 'createdAt' | 'active' | 'user_id'>) => {
     const newProduct: Product = {
       ...productData,
       id: crypto.randomUUID(),
-      user_id: user.id,
+      user_id: 'local-user',
       createdAt: new Date().toISOString(),
       active: true,
     };
-
-    const { error } = await supabase.from('products').insert(newProduct);
-    if (error) throw error;
 
     setProducts((prev) => [...prev, newProduct]);
 
@@ -167,7 +97,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const newSale: Sale = {
         id: crypto.randomUUID(),
-        user_id: user.id,
+        user_id: 'local-user',
         productId: newProduct.id,
         quantity: 1,
         trafficType: 'Orgânico',
@@ -183,33 +113,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleted: false
       };
       
-      const { error: saleError } = await supabase.from('sales').insert(newSale);
-      if (saleError) throw saleError;
-      
       setSales((prev) => [...prev, newSale]);
     }
   };
 
-  const updateProduct = async (id: string, productData: Partial<Product>) => {
-    const supabase = getSupabase();
-    const { error } = await supabase.from('products').update(productData).eq('id', id);
-    if (error) throw error;
+  const updateProduct = (id: string, productData: Partial<Product>) => {
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...productData } : p)));
   };
 
-  const toggleProductStatus = async (id: string) => {
-    const product = products.find(p => p.id === id);
-    if (!product) return;
-    const supabase = getSupabase();
-    const newStatus = !product.active;
-    const { error } = await supabase.from('products').update({ active: newStatus }).eq('id', id);
-    if (error) throw error;
-    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, active: newStatus } : p)));
+  const toggleProductStatus = (id: string) => {
+    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, active: !p.active } : p)));
   };
 
-  const addSale = async (saleData: Omit<Sale, 'id' | 'date' | 'grossValue' | 'netValue' | 'fee' | 'refundedQuantity' | 'refundedValue' | 'user_id'>) => {
-    if (!user) return;
-    const supabase = getSupabase();
+  const addSale = (saleData: Omit<Sale, 'id' | 'date' | 'grossValue' | 'netValue' | 'fee' | 'refundedQuantity' | 'refundedValue' | 'user_id'>) => {
     const product = products.find((p) => p.id === saleData.productId);
     if (!product) return;
 
@@ -257,7 +173,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newSale: Sale = {
       ...saleData,
       id: crypto.randomUUID(),
-      user_id: user.id,
+      user_id: 'local-user',
       date: new Date().toISOString(),
       grossValue,
       fee,
@@ -267,22 +183,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deleted: false
     };
 
-    const { error } = await supabase.from('sales').insert(newSale);
-    if (error) throw error;
-
     setSales((prev) => [...prev, newSale]);
   };
 
-  const deleteSale = async (id: string) => {
-    const supabase = getSupabase();
-    const { error } = await supabase.from('sales').update({ deleted: true }).eq('id', id);
-    if (error) throw error;
+  const deleteSale = (id: string) => {
     setSales(prev => prev.map(s => s.id === id ? { ...s, deleted: true } : s));
   };
 
-  const refundSale = async (saleId: string, quantity: number) => {
-    if (!user) return;
-    const supabase = getSupabase();
+  const refundSale = (saleId: string, quantity: number) => {
     const sale = sales.find(s => s.id === saleId);
     if (!sale) return;
 
@@ -296,15 +204,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const newRefund: Refund = {
       id: crypto.randomUUID(),
-      user_id: user.id,
+      user_id: 'local-user',
       saleId: sale.id,
       date: new Date().toISOString(),
       quantity: actualRefundedQuantity,
       value: refundValue
     };
-
-    const { error } = await supabase.from('refunds').insert(newRefund);
-    if (error) throw error;
 
     setRefunds(prev => [...prev, newRefund]);
     setSales(prev => prev.map(s => 
@@ -314,44 +219,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ));
   };
 
-  const addGoal = async (goalData: Omit<Goal, 'id' | 'active' | 'user_id'>) => {
-    if (!user) return;
-    const supabase = getSupabase();
+  const addGoal = (goalData: Omit<Goal, 'id' | 'active' | 'user_id'>) => {
     const newGoal: Goal = {
       ...goalData,
       id: crypto.randomUUID(),
-      user_id: user.id,
+      user_id: 'local-user',
       active: true,
       deleted: false
     };
-    const { error } = await supabase.from('goals').insert(newGoal);
-    if (error) throw error;
     setGoals(prev => [...prev, newGoal]);
   };
 
-  const toggleGoalStatus = async (id: string) => {
-    const goal = goals.find(g => g.id === id);
-    if (!goal) return;
-    const supabase = getSupabase();
-    const newStatus = !goal.active;
-    const { error } = await supabase.from('goals').update({ active: newStatus }).eq('id', id);
-    if (error) throw error;
-    setGoals(prev => prev.map(g => g.id === id ? { ...g, active: newStatus } : g));
+  const toggleGoalStatus = (id: string) => {
+    setGoals(prev => prev.map(g => g.id === id ? { ...g, active: !g.active } : g));
   };
 
-  const deleteGoal = async (id: string) => {
-    const supabase = getSupabase();
-    const { error } = await supabase.from('goals').update({ deleted: true }).eq('id', id);
-    if (error) throw error;
+  const deleteGoal = (id: string) => {
     setGoals(prev => prev.map(g => g.id === id ? { ...g, deleted: true } : g));
   };
 
-  const removeGoal = async (id: string) => {
-    const supabase = getSupabase();
-    const { error } = await supabase.from('goals').delete().eq('id', id);
-    if (error) throw error;
+  const removeGoal = (id: string) => {
     setGoals(prev => prev.filter(g => g.id !== id));
   };
+
+  const signIn = async () => ({ error: null });
+  const signUp = async () => ({ error: null });
+  const signOut = () => {};
 
   return (
     <AppContext.Provider value={{ 
